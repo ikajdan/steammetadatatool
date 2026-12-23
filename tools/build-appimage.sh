@@ -66,13 +66,19 @@ remove_work_dir() {
         return 1
     fi
 
-    sudo chown -R "$(id -u):$(id -g)" "${WORK_DIR}"
-    sudo chmod -R u+rwX "${WORK_DIR}"
-    rm -rf "${WORK_DIR}"
+    printf '%s\n' 'Docker cleanup needs sudo.' >&2
+    if sudo chown -R "$(id -u):$(id -g)" "${WORK_DIR}" &&
+        sudo chmod -R u+rwX "${WORK_DIR}" &&
+        rm -rf "${WORK_DIR}"; then
+        return
+    fi
+
+    printf 'Cleanup failed. Remove the build directory manually: %s\n' "${WORK_DIR}" >&2
+    return 1
 }
-trap remove_work_dir EXIT INT TERM
 
 remove_work_dir
+trap remove_work_dir EXIT INT TERM
 mkdir -p "${WORK_DIR}"
 
 BUILD_CONTEXT_PATHS='
