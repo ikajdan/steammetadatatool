@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import tempfile
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -13,7 +14,8 @@ from typing import Any
 
 from .appinfo import AppInfoFile
 from .models import AppSummary, MetadataMap, OverrideInput, SetValue
-from .writer import rewrite_appinfo
+from .shards import shard_paths
+from .writer import rewrite_appinfo, rewrite_shard
 
 METADATA_FILE_VERSION = 1
 
@@ -211,14 +213,48 @@ def write_modified_appinfo(
     create_backup: bool = True,
     backup_once_per_day: bool = False,
 ) -> Path:
+    def apply(kv: dict[str, Any], appid: int) -> None:
+        _apply_overrides_for_app(kv, appid, overrides, metadata_overrides)
+
+    if path.is_dir():
+        paths = shard_paths(path)
+        if not paths:
+            raise ValueError(f"No appinfo shards in {path}")
+        if (
+            write_out is not None
+            and write_out.exists()
+            and (not write_out.is_dir() or any(write_out.iterdir()))
+        ):
+            raise ValueError("Sharded output requires a new or empty directory")
+
+        # Finish decoding and staging every edit before replacing any live files.
+        destination = write_out or path
+        with tempfile.TemporaryDirectory(dir=destination.parent) as tmp_dir_name:
+            staged = Path(tmp_dir_name)
+            changed = []
+            for source in paths:
+                raw = source.read_bytes()
+                updated = rewrite_shard(raw, appids, apply)
+                if write_out is None and raw == updated:
+                    continue
+                (staged / source.name).write_bytes(updated)
+                changed.append(source)
+            if write_out is not None:
+                destination.mkdir(exist_ok=True)
+            elif create_backup:
+                for source in changed:
+                    if not backup_once_per_day or not _has_backup_for_today(source):
+                        shutil.copy2(source, _timestamped_backup_path(source))
+            for source in changed:
+                (staged / source.name).replace(destination / source.name)
+        return destination
+
     if write_out is not None:
         rewrite_appinfo(
             in_path=path,
             out_path=write_out,
             appids_to_modify=appids,
-            apply_overrides=lambda kv, appid: _apply_overrides_for_app(
-                kv, appid, overrides, metadata_overrides
-            ),
+            apply_overrides=apply,
         )
         return write_out
 
@@ -237,9 +273,7 @@ def write_modified_appinfo(
             in_path=path,
             out_path=tmp_path,
             appids_to_modify=appids,
-            apply_overrides=lambda kv, appid: _apply_overrides_for_app(
-                kv, appid, overrides, metadata_overrides
-            ),
+            apply_overrides=apply,
         )
 
         if create_backup and (

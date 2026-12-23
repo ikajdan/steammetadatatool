@@ -28,7 +28,7 @@ def execute_cli_request(request: CliRequest) -> CliExecutionResult:
 
     path = request.path or find_steam_appinfo_path()
     if path is None or not path.exists():
-        raise ValueError("Could not locate appinfo.vdf")
+        raise ValueError("Could not locate Steam appinfo data")
 
     if request.dry_run and request.write_out:
         raise ValueError("--dry-run cannot be used together with --write-out")

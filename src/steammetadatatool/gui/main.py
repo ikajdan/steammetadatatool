@@ -52,6 +52,7 @@ from steammetadatatool import __version__
 from steammetadatatool.core.appinfo import (
     AppInfoFile,
     find_steam_appinfo_path,
+    is_appinfo_path,
 )
 from steammetadatatool.core.models import OverrideInput
 from steammetadatatool.core.services import (
@@ -908,7 +909,7 @@ class MainWindow(QMainWindow):
         metadata_payload: list[dict[str, Any]] | None = None,
     ) -> bool | dict[str, Any]:
         if self._appinfo_path is None:
-            raise ValueError("No appinfo.vdf path is loaded.")
+            raise ValueError("No Steam appinfo data path is loaded.")
 
         metadata_path = app_data_path("metadata.json")
         metadata_overrides = (
@@ -957,7 +958,7 @@ class MainWindow(QMainWindow):
             informative_text=(
                 _(
                     "It is recommended to close Steam before making changes to "
-                    "appinfo.vdf.\n\nDo you want to write changes anyway?"
+                    "Steam appinfo data.\n\nDo you want to write changes anyway?"
                 )
             ),
             accept_text=_("Write Anyway"),
@@ -1008,7 +1009,7 @@ class MainWindow(QMainWindow):
             return
 
         path_obj = Path(path).expanduser()
-        if not path_obj.is_file():
+        if not is_appinfo_path(path_obj):
             selected_path = select_missing_appinfo_file(self, path_obj)
             if selected_path is None:
                 return
@@ -1067,7 +1068,7 @@ class MainWindow(QMainWindow):
 
     def _load_apps(self, path: str) -> None:
         path_obj = Path(path).expanduser()
-        if not path_obj.is_file():
+        if not is_appinfo_path(path_obj):
             selected_path = select_missing_appinfo_file(self, path_obj)
             if selected_path is None:
                 return
@@ -1130,7 +1131,7 @@ class MainWindow(QMainWindow):
 
     def _refresh_app_from_disk(self, appid: int) -> dict[str, Any]:
         if self._appinfo_path is None:
-            raise ValueError("No appinfo.vdf path is loaded.")
+            raise ValueError("No Steam appinfo data path is loaded.")
 
         with AppInfoFile.open(self._appinfo_path) as appinfo:
             for app in appinfo.iter_apps(appids=[appid]):
@@ -1143,7 +1144,7 @@ class MainWindow(QMainWindow):
                 self._apply_table_filter(self._search_input.text())
                 return details
 
-        raise ValueError(f"Could not reload app {appid} from appinfo.vdf.")
+        raise ValueError(f"Could not reload app {appid} from Steam appinfo data.")
 
     def _update_table_row_for_app(self, appid: int, name: str) -> None:
         for row in range(self._table.rowCount()):
@@ -1671,7 +1672,7 @@ def main() -> int:
     parser.add_argument(
         "path",
         nargs="?",
-        help=_("Path to appinfo.vdf (defaults to auto-detected Steam install)"),
+        help=_("Path to an appinfo directory or VDF file (auto-detected by default)"),
     )
     args = parser.parse_args()
 
@@ -1714,7 +1715,7 @@ def main() -> int:
 
     window = MainWindow(steam_account_id=steam_account_id)
     initial_path_obj = Path(initial_path).expanduser() if initial_path else None
-    if initial_path_obj is not None and not initial_path_obj.is_file():
+    if initial_path_obj is not None and not is_appinfo_path(initial_path_obj):
         selected_path = select_missing_appinfo_file(window, initial_path_obj)
         if selected_path is not None:
             initial_path = str(selected_path)

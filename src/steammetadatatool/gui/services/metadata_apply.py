@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from steammetadatatool.core.appinfo import find_steam_appinfo_path
+from steammetadatatool.core.appinfo import find_steam_appinfo_path, is_appinfo_path
 from steammetadatatool.core.models import OverrideInput
 from steammetadatatool.core.services import load_metadata_file, write_modified_appinfo
 from steammetadatatool.gui.data.app_data import app_data_path
@@ -21,8 +21,8 @@ def apply_metadata_file_silently(path: str | None) -> None:
         return
 
     appinfo_path = Path(path).expanduser() if path else find_steam_appinfo_path()
-    if appinfo_path is None or not appinfo_path.is_file():
-        raise ValueError("Could not locate appinfo.vdf")
+    if appinfo_path is None or not is_appinfo_path(appinfo_path):
+        raise ValueError("Could not locate Steam appinfo data")
 
     write_modified_appinfo(
         path=appinfo_path,

@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from typing import Any, BinaryIO, Callable
 
 from .binary import BinaryReader, Color, read_cstring
-from .keyvalues import KV1StringTable, read_kv1_object
+from .keyvalues import KV1StringTable, kv_items, read_kv1_object
+from .shards import MAGIC, Shard
 
 
 @dataclass
@@ -29,7 +30,7 @@ def _kv_to_text_vdf(obj: dict[str, Any], tabs: int = 0) -> bytes:
     out = bytearray()
     indent = b"\t" * tabs
 
-    for key, value in obj.items():
+    for key, value in kv_items(obj):
         key_b = str(key).replace("\\", "\\\\").encode("utf-8", errors="replace")
 
         if isinstance(value, dict):
@@ -89,7 +90,7 @@ def encode_kv1_object(
         idx = _ensure_string(string_table, index_by_string, name)
         out.extend(struct.pack("<I", idx))
 
-    for key, value in obj.items():
+    for key, value in kv_items(obj):
         if isinstance(value, dict):
             out.append(0)
             write_name(str(key))
@@ -204,6 +205,28 @@ def _read_string_table_v41(f: BinaryIO, offset: int) -> list[str]:
     return pool
 
 
+def rewrite_shard(
+    raw: bytes,
+    appids: set[int],
+    apply_overrides: Callable[[dict[str, Any], int], None],
+) -> bytes:
+    shard = Shard.parse(raw)
+    strings = list(shard.table.strings)
+    indices = {s: i for i, s in enumerate(strings)}
+    changed = False
+    for entry in shard.entries:
+        if entry.appid not in appids:
+            continue
+        kv = entry.decode(shard.table)
+        apply_overrides(kv, entry.appid)
+        data = encode_kv1_object(kv, string_table=strings, index_by_string=indices)
+        if data != entry.payload[20:]:
+            # The index stores Steam's source hash; the payload hashes the local KV bytes.
+            entry.payload = hashlib.sha1(data).digest() + data
+            changed = True
+    return shard.encode(strings) if changed else raw
+
+
 def rewrite_appinfo(
     *,
     in_path: os.PathLike[str] | str,
@@ -214,10 +237,16 @@ def rewrite_appinfo(
     in_path = str(in_path)
     out_path = str(out_path)
 
+    if os.path.exists(out_path) and os.path.samefile(in_path, out_path):
+        raise ValueError("Output must differ from the input file")
     with open(in_path, "rb") as fin, open(out_path, "wb") as fout:
         rin = BinaryReader(fin)
 
         magic = rin.u32()
+        if magic == MAGIC:
+            fin.seek(0)
+            fout.write(rewrite_shard(fin.read(), appids_to_modify, apply_overrides))
+            return
         version = magic & 0xFF
         magic_nover = magic >> 8
 

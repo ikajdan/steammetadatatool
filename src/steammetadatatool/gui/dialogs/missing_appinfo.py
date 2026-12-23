@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from steammetadatatool.core.shards import shard_paths
 from steammetadatatool.i18n import _
 
 
@@ -31,14 +32,17 @@ def _existing_parent_dir(path_obj: Path) -> Path:
 def _select_appinfo_file(parent: QWidget, initial_dir: Path) -> Path | None:
     selected_path, _selected_filter = QFileDialog.getOpenFileName(
         parent,
-        _("Select appinfo.vdf"),
+        _("Select a Steam appinfo file"),
         str(_existing_parent_dir(initial_dir)),
-        _("Steam appinfo (appinfo.vdf);;VDF files (*.vdf);;All files (*)"),
+        _(
+            "Steam appinfo (appinfo.vdf appinfo_??.vdf);;VDF files (*.vdf);;All files (*)"
+        ),
     )
     if not selected_path:
         return None
 
-    return Path(selected_path)
+    path = Path(selected_path)
+    return path.parent if path in shard_paths(path.parent) else path
 
 
 class MissingAppInfoDialog(QDialog):
@@ -65,13 +69,13 @@ class MissingAppInfoDialog(QDialog):
 
         if missing_path is None:
             description_text = _(
-                "SteamMetadataTool needs appinfo.vdf file to list apps and show "
-                "the metadata. The file could not be found automatically."
+                "SteamMetadataTool needs Steam appinfo data to list apps and show "
+                "the metadata. The cache could not be found automatically."
             )
         else:
             description_text = _(
-                "SteamMetadataTool needs appinfo.vdf file to list apps and show "
-                "the metadata. The selected path is not a valid appinfo.vdf file:"
+                "SteamMetadataTool needs Steam appinfo data to list apps and show "
+                "the metadata. The selected path is not a valid appinfo path:"
             )
         description = QLabel(description_text, self)
         description.setWordWrap(True)
@@ -98,7 +102,7 @@ class MissingAppInfoDialog(QDialog):
             layout.addWidget(path_panel)
 
         next_step = QLabel(
-            _("Choose a correct appinfo.vdf file to continue."),
+            _("Choose appinfo.vdf or any appinfo_XX.vdf file to load the cache."),
             self,
         )
         next_step.setWordWrap(True)

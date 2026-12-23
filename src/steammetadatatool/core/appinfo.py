@@ -11,6 +11,7 @@ from enum import IntEnum
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Iterator
 
+from .shards import MAGIC, Shard, shard_paths
 from .binary import BinaryReader, read_cstring
 from .keyvalues import KV1StringTable, kv_deep_get, read_kv1_object
 
@@ -49,9 +50,9 @@ class AppRecord:
 
 
 class AppInfoFile:
-    """Streaming reader for Steam client's binary appinfo.vdf (versions 39-41)."""
+    """Read legacy appinfo files and version 42 shards or shard directories."""
 
-    def __init__(self, f: BinaryIO):
+    def __init__(self, f: BinaryIO | Path):
         self._f = f
         self.universe: Universe | None = None
         self.version: int | None = None
@@ -59,10 +60,12 @@ class AppInfoFile:
 
     @staticmethod
     def open(path: os.PathLike[str] | str) -> "AppInfoFile":
-        return AppInfoFile(open(path, "rb"))
+        source = Path(path)
+        return AppInfoFile(source if source.is_dir() else source.open("rb"))
 
     def close(self) -> None:
-        self._f.close()
+        if not isinstance(self._f, Path):
+            self._f.close()
 
     def __enter__(self) -> "AppInfoFile":
         return self
@@ -93,14 +96,27 @@ class AppInfoFile:
             reader.seek(cur)
 
     def iter_apps(self, *, appids: Iterable[int] | None = None) -> Iterator[AppRecord]:
+        remaining = None if appids is None else {int(a) for a in appids}
+        if isinstance(self._f, Path):
+            paths = shard_paths(self._f)
+            if not paths:
+                raise ValueError(f"No appinfo shards in {self._f}")
+            for path in paths:
+                with path.open("rb") as stream:
+                    shard = Shard.parse(stream.read())
+                yield from self._iter_shard(shard, remaining)
+                if remaining == set():
+                    break
+            return
+
         reader = BinaryReader(self._f)
-
         if self.version is None:
+            if reader.u32() == MAGIC:
+                reader.seek(0)
+                yield from self._iter_shard(Shard.parse(self._f.read()), remaining)
+                return
+            reader.seek(0)
             self._read_header(reader)
-
-        remaining: set[int] | None = None
-        if appids is not None:
-            remaining = {int(a) for a in appids}
 
         while True:
             appid = reader.u32()
@@ -148,6 +164,31 @@ class AppInfoFile:
                     if not remaining:
                         return
 
+    def _iter_shard(
+        self, shard: Shard, remaining: set[int] | None
+    ) -> Iterator[AppRecord]:
+        self.version = 42
+        self.universe = Universe(shard.universe)
+        for entry in shard.entries:
+            if remaining is not None:
+                if entry.appid not in remaining:
+                    continue
+                remaining.remove(entry.appid)
+            yield AppRecord(
+                appid=entry.appid,
+                info_state=entry.state,
+                last_updated=datetime.fromtimestamp(entry.timestamp, tz=timezone.utc),
+                token=entry.token,
+                sha1=entry.sha1,
+                change_number=entry.change,
+                binary_data_sha1=entry.payload[:20],
+                data=entry.decode(shard.table),
+            )
+
+
+def is_appinfo_path(path: Path) -> bool:
+    return path.is_file() or (path.is_dir() and bool(shard_paths(path)))
+
 
 def steam_base_paths() -> list[Path]:
     home = Path.home()
@@ -174,22 +215,9 @@ def steam_base_paths() -> list[Path]:
 
 def find_steam_appinfo_path() -> Path | None:
     for base in steam_base_paths():
-        p = base / "appcache" / "appinfo.vdf"
-        if p.exists():
-            return p
-    return None
-
-    if sys.platform == "darwin":
-        p = Path.home() / "Library/Application Support/Steam/appcache/appinfo.vdf"
-        return p if p.exists() else None
-
-    if sys.platform.startswith("win"):
-        env = os.environ.get("PROGRAMFILES(X86)") or os.environ.get("PROGRAMFILES")
-        if env:
-            p = Path(env) / "Steam/appcache/appinfo.vdf"
-            if p.exists():
-                return p
-        p = Path.home() / "AppData/Local/Steam/appcache/appinfo.vdf"
-        return p if p.exists() else None
-
+        cache = base / "appcache"
+        if shard_paths(cache / "appinfo"):
+            return cache / "appinfo"
+        if (cache / "appinfo.vdf").is_file():
+            return cache / "appinfo.vdf"
     return None

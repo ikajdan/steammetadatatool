@@ -7,6 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal, Slot
 
+from steammetadatatool.core.appinfo import is_appinfo_path
 from steammetadatatool.gui.models.app_details import read_app_rows
 
 
@@ -23,8 +24,8 @@ class AppLoadWorker(QObject):
     def run(self) -> None:
         try:
             path_obj = Path(self._path).expanduser()
-            if not path_obj.is_file():
-                raise FileNotFoundError(f"Path is not a file:\n{path_obj}")
+            if not is_appinfo_path(path_obj):
+                raise FileNotFoundError(f"Invalid appinfo path:\n{path_obj}")
 
             rows, details_by_appid, filter_matches_by_appid = read_app_rows(path_obj)
             self.loaded.emit(

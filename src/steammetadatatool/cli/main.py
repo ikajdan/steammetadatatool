@@ -40,7 +40,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "path",
         nargs="?",
-        help=_("Path to appinfo.vdf (defaults to auto-detected Steam install)"),
+        help=_("Path to an appinfo directory or VDF file (auto-detected by default)"),
     )
     parser.add_argument("--appid", type=int, action="append", help=_("Filter by appid"))
 
@@ -82,15 +82,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "--write-out",
         dest="write_out",
         type=Path,
-        help=_(
-            "Write a modified appinfo.vdf to this path instead of overwriting the input"
-        ),
+        help=_("Write to a separate file or, for sharded input, a new directory"),
     )
     parser.add_argument(
         "--no-backup",
         dest="no_backup",
         action="store_true",
-        help=_("Overwrite appinfo.vdf without creating a timestamped backup"),
+        help=_("Overwrite appinfo data without timestamped backups"),
     )
     parser.add_argument(
         "--dry-run",

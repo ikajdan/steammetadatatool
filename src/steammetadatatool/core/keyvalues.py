@@ -25,6 +25,7 @@ class KV1Type(IntEnum):
 @dataclass(frozen=True)
 class KV1StringTable:
     strings: tuple[str, ...]
+    inline_values: bool = False
 
     def get(self, index: int) -> str:
         if 0 <= index < len(self.strings):
@@ -40,6 +41,8 @@ def _read_kv_name(reader: BinaryReader, string_table: KV1StringTable | None) -> 
     idx = reader.u32()
     if 0 <= idx < len(string_table.strings):
         return string_table.strings[idx]
+    if string_table.inline_values:
+        raise ValueError(f"Invalid appinfo key index: {idx}")
     reader.seek(pos)
     return read_cstring(reader, "utf-8")
 
@@ -47,7 +50,7 @@ def _read_kv_name(reader: BinaryReader, string_table: KV1StringTable | None) -> 
 def _read_kv_string_value(
     reader: BinaryReader, string_table: KV1StringTable | None
 ) -> str:
-    if string_table is None:
+    if string_table is None or string_table.inline_values:
         return read_cstring(reader, "utf-8")
 
     pos = reader.tell()
@@ -69,6 +72,26 @@ def _read_kv_string_value(
     return read_cstring(reader, "utf-8")
 
 
+class RepeatedKeys(dict[str, Any]):
+    """Expose the last value to callers but retain earlier entries for writing."""
+
+    def __init__(self, values: dict[str, Any]):
+        super().__init__(values)
+        self.original = list(self.items())
+
+
+def kv_items(obj: dict[str, Any]):
+    if not isinstance(obj, RepeatedKeys):
+        return obj.items()
+    last = {key: i for i, (key, _) in enumerate(obj.original)}
+    items = [
+        (key, obj[key] if last[key] == i else value)
+        for i, (key, value) in enumerate(obj.original)
+    ]
+    items.extend((key, value) for key, value in obj.items() if key not in last)
+    return items
+
+
 def read_kv1_object(
     reader: BinaryReader, *, string_table: KV1StringTable | None = None
 ) -> dict[str, Any]:
@@ -82,6 +105,9 @@ def read_kv1_object(
             return out
 
         name = _read_kv_name(reader, string_table)
+        if name in out and string_table is not None and string_table.inline_values:
+            if not isinstance(out, RepeatedKeys):
+                out = RepeatedKeys(out)
 
         if value_type == KV1Type.NONE:
             out[name] = read_kv1_object(reader, string_table=string_table)
@@ -104,6 +130,8 @@ def read_kv1_object(
             raise ValueError(
                 f"unknown KeyValues1 type byte: {value_type} at offset {type_pos}"
             )
+        if isinstance(out, RepeatedKeys):
+            out.original.append((name, out[name]))
 
 
 def kv_deep_get(obj: Mapping[str, Any], *path: str) -> Any:
