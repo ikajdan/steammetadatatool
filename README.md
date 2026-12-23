@@ -75,7 +75,16 @@ The GUI provides a searchable app list, metadata filtering, app detail preview, 
 
 ## Installation
 
-The tool is split into two components: a CLI and a GUI.
+### AppImage
+
+Download the AppImage from [GitHub Releases](https://github.com/ikajdan/steammetadatatool/releases).
+
+Make the file executable and run it:
+
+```bash
+chmod +x SteamMetadataTool-VERSION-x86_64.AppImage
+./SteamMetadataTool-VERSION-x86_64.AppImage
+```
 
 ### CLI
 
